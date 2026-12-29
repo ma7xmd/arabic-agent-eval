@@ -28,6 +28,7 @@ class AgentReply:
     input_tokens: int
     output_tokens: int
     finish_reason: str  # "stop" is normal; "length" means the answer was cut off
+    cached_tokens: int = 0  # input tokens the provider reused from its cache
 
 
 def load_knowledge_base(path=KB_PATH) -> str:
@@ -57,6 +58,7 @@ class FAQAgent:
         prompt_version: str = "v1",
         temperature: float = 0.0,
         reasoning_effort: str = "medium",
+        max_retries: int = 6,
     ):
         self.model = model
         self.prompt_version = prompt_version
@@ -66,7 +68,7 @@ class FAQAgent:
         self.client = openai.OpenAI(
             api_key=get_api_key("GROQ_API_KEY"),
             base_url=AGENT_BASE_URL,
-            max_retries=6,  # on rate limits, wait and retry instead of failing
+            max_retries=max_retries,  # on rate limits, wait and retry instead of failing
         )
 
     def answer(self, question: str) -> AgentReply:
@@ -85,6 +87,7 @@ class FAQAgent:
 
         choice = response.choices[0]
         raw_text = choice.message.content or ""
+        details = response.usage.prompt_tokens_details
         return AgentReply(
             text=raw_text.replace(HANDOFF_MARKER, "").strip(),
             handoff=HANDOFF_MARKER in raw_text,
@@ -94,4 +97,5 @@ class FAQAgent:
             input_tokens=response.usage.prompt_tokens,
             output_tokens=response.usage.completion_tokens,
             finish_reason=choice.finish_reason,
+            cached_tokens=(details.cached_tokens or 0) if details else 0,
         )
